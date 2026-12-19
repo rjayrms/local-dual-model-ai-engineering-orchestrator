@@ -19,6 +19,8 @@ User Prompt (/code, /audit, /architect, /learn) + Project Context & Attachments
        └──► failed (no fix) ──► Bounded 1-Retry Self-Repair ──► Re-verify & Return
 ```
 
+![Local Dual-Model AI Engineering Orchestrator Preview](docs/ui_preview.png)
+
 ## Key Capabilities
 
 * **Dual-Model Draft & Structured Audit (`/code`):** Routes initial code generation to a fast local model (`gemma4:12b`) and passes the draft plus live project context to a deeper reasoning model (`gpt-oss:20b`) with Ollama `format="json"` structured output.
