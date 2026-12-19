@@ -1,4 +1,4 @@
-# Local AI Engineering Orchestration Pipe (Open WebUI)
+# Local Dual-Model AI Engineering Orchestrator (Open WebUI)
 
 A local-first, multi-model AI engineering assistant built as an Open WebUI `Pipe` function (`v3.9`). It coordinates specialized local Ollama models for code drafting, Pydantic-validated static code auditing, bounded self-repair, project-isolated file retrieval, and step-by-step developer tutoring.
 
