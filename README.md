@@ -1,8 +1,23 @@
-# Local Dual-Model AI Engineering Orchestrator (Open WebUI)
+# Local Dual-Model AI Engineering Orchestrator
 
 A local-first, multi-model AI engineering assistant built as an Open WebUI `Pipe` function (`v3.9`). It coordinates specialized local Ollama models for code drafting, Pydantic-validated static code auditing, bounded self-repair, project-isolated file retrieval, and step-by-step developer tutoring.
 
 > **Copyright Notice:** © 2026 Ralph Justin Ramos. All rights reserved. Proprietary software — no license or permission is granted to copy, reproduce, modify, distribute, or use this code without explicit written permission from the author.
+
+## Architecture Overview
+
+```text
+User Prompt (/code, /audit, /architect, /learn) + Project Context & Attachments
+       │
+       ▼
+ Fast Drafter (gemma4:12b) ──► Initial code / implementation draft
+       │
+       ▼
+ Structured Auditor (gpt-oss:20b, format="json") ──► Pydantic AuditVerdict
+       │
+       ├──► passed / inconclusive ──► Return verified response
+       └──► failed (no fix) ──► Bounded 1-Retry Self-Repair ──► Re-verify & Return
+```
 
 ## Key Capabilities
 
@@ -29,3 +44,6 @@ A local-first, multi-model AI engineering assistant built as an Open WebUI `Pipe
 
 ```bash
 python -m pytest tests/test_pipe.py -v
+```
+
+Covers **11 unit and mocked integration tests** validating mode routing, `AuditVerdict` schema and status-consistency enforcement, bounded self-repair behavior, canonical path-isolation guardrails, and SHA-256 attachment deduplication.
