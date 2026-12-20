@@ -274,5 +274,39 @@ def test_self_repair_http_error_reported():
     ):
         out = _collect_pipe(p, {"messages": [{"role": "user", "content": "/code Write code"}]})
     assert "Auto-repair HTTP 502" in out
+from src.copilot_pipe import _check_python_syntax
+
+
+def test_spec_slash_mode_routing():
+    assert Pipe._resolve_mode("/spec Add trailing stop") == ("spec", "Add trailing stop")
+
+
+def test_architecture_context_auto_discovery(tmp_path: Path):
+    proj = tmp_path / "proj_arch"
+    proj.mkdir()
+    (proj / "ARCHITECTURE_CONTEXT.md").write_text("ARCH_V4_DISCOVERED", encoding="utf-8")
+
+    p = Pipe()
+    p.valves.projects_root = str(tmp_path)
+    p.valves.active_project = "proj_arch"
+    assert "ARCH_V4_DISCOVERED" in p._load_project_context("General prompt")
+
+
+def test_failed_audit_preserves_unverified_draft():
+    out, verdict = _format_audit_verdict(
+        '{"status": "failed", "confirmed_bugs": ["Bug 1"], "logic_warnings": [], "fixed_code": null}',
+        "gpt-oss:20b",
+        "```python\nx = 1\n```",
+    )
+    assert verdict.status == "failed"
+    assert "no automated fix generated" in out
+    assert "UNVERIFIED DRAFT" in out
+    assert "x = 1" in out
+
+
+def test_python_ast_syntax_precheck():
+    assert _check_python_syntax("```python\ndef ok():\n    return 1\n```") is None
+    err = _check_python_syntax("```python\ndef broken(:\n    pass\n```")
+    assert err is not None and "SyntaxError" in err
 
 

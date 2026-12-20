@@ -1,3 +1,4 @@
+import ast
 import hashlib
 import json
 import os
@@ -12,6 +13,15 @@ COPILOT_STYLE_PROMPT = (
     "- Distinguish verified facts from assumptions; never fabricate file contents, APIs, or schemas.\n"
     "- Challenge flawed assumptions constructively instead of agreeing just to be agreeable.\n"
     "- Explain architectural trade-offs and failure modes clearly, and separate real defects from optional improvements."
+)
+
+SPEC_SYSTEM_PROMPT = (
+    "Mode: Software Specification Architect.\n"
+    "Produce a structured, reproducible specification artifact grounded in [LIVE CONTEXT]:\n"
+    "1. Models & Schemas (exact Pydantic fields, types, and defaults).\n"
+    "2. Pure Helpers (inputs, outputs, and edge cases).\n"
+    "3. Control-Flow Wiring (explicit PASS/FAIL guard branches and loop state commits).\n"
+    "4. Semantic Invariants (accounting, schema, and boundary rules for independent tests)."
 )
 
 ARCHITECT_SYSTEM_PROMPT = (
@@ -38,13 +48,17 @@ CODER_SYSTEM_PROMPT = (
     "3. Guard optional/nullable variables against None before formatting or arithmetic.\n"
     "4. ALWAYS output the COMPLETE, untruncated file from line 1 to the final line with ZERO `# ... (unchanged)` placeholders.\n"
     "5. In pytest files, use native Python types, import functions directly from their module path, and never mock the function under test.\n"
-    "6. Label every code block with a single bold file path header immediately above it (e.g., **src/broker.py**) and include zero conversational filler."
+    "6. Label every code block with a single bold file path header immediately above it (e.g., **src/broker.py**) and include zero conversational filler.\n"
+    "7. Output ONLY the target file(s) requested for creation or modification; NEVER echo read-only reference files.\n"
+    "8. On guard-clause instrumentation or multi-step loops, explicitly record both PASS and FAIL branches and append to return lists on both approved and rejected paths."
 )
 
 AUDITOR_SYSTEM_PROMPT = (
     "Mode: Senior Code & Logic Auditor.\n"
     "Inspect the proposed code against [LIVE CONTEXT] for runtime bugs (NameError, TypeError, AttributeError, unexpected keyword arguments on third-party SDKs like alpaca-py, formatting None values, tuple unpacking, missing timeouts) "
     "and behavioral/logic issues (orphaned orders on position close, wrong business logic, missing edge-case checks, silent data loss).\n"
+    "Treat additive Pydantic fields with default values or default_factory as backward-compatible.\n"
+    "Check explicitly for: (a) duplicate structural blocks or dict keys, (b) missing f-prefix on strings with {...}, (c) guard clauses missing PASS assignments, (d) loops missing .append(...) on approved paths, and (e) cross-file field name mismatches against [LIVE CONTEXT].\n"
     'Return ONLY a valid JSON object: {"status": "passed"|"failed"|"inconclusive", "confirmed_bugs": [...], "logic_warnings": [...], "fixed_code": "..." or null}.'
 )
 
@@ -62,6 +76,17 @@ class AuditVerdict(BaseModel):
                 "Contradictory verdict: status='passed' with confirmed_bugs."
             )
         return self
+
+
+def _check_python_syntax(markdown_text: str) -> Optional[str]:
+    """Parse fenced Python blocks with ast.parse; return error detail if invalid."""
+    blocks = re.findall(r"```(?:python|py)\s*\n(.*?)```", markdown_text, flags=re.DOTALL)
+    for idx, code in enumerate(blocks, start=1):
+        try:
+            ast.parse(code)
+        except SyntaxError as err:
+            return f"SyntaxError in Python block #{idx} at line {err.lineno}: {err.msg}"
+    return None
 
 
 def _format_audit_verdict(
@@ -103,8 +128,13 @@ def _format_audit_verdict(
                 f"🛠️ **Audit caught {len(verdict.confirmed_bugs)} bug(s) (`{deep_model}` • proposed fix below, unverified by tests):**\n{issues}\n{cf}",
                 verdict,
             )
+        unverified_block = (
+            f"\n⚠️ **UNVERIFIED DRAFT (Audit status: FAILED • Auto-Apply Disabled • Manual Review Required):**\n{fallback_code}"
+            if fallback_code
+            else ""
+        )
         return (
-            f"❌ **Audit failed ({len(verdict.confirmed_bugs)} bug(s) found by `{deep_model}` • no automated fix generated):**\n{issues}",
+            f"❌ **Audit failed ({len(verdict.confirmed_bugs)} bug(s) found by `{deep_model}` • no automated fix generated):**\n{issues}{unverified_block}",
             verdict,
         )
     notes = "".join(f"- {n}\n" for n in verdict.confirmed_bugs + verdict.logic_warnings)
@@ -134,8 +164,8 @@ class Pipe:
         deep_model: str = Field(default="gpt-oss:20b")
         temperature: float = Field(default=0.2)
         github_username: str = Field(default="")
-        projects_root: str = Field(default="")
-        active_project: str = Field(default="")
+        projects_root: str = Field(default=r"C:\Users\ralph")
+        active_project: str = Field(default="test_env")
         allow_all_projects: bool = Field(default=False)
         project_context_path: str = Field(default="")
         debug_context: bool = Field(default=True)
@@ -203,9 +233,15 @@ class Pipe:
             return ""
         project_root = self._get_project_root()
         override = self.valves.project_context_path.strip()
-        ctx_path = (
-            override if override else os.path.join(project_root, "PROJECT_CONTEXT.md")
-        )
+        if override:
+            ctx_path = override
+        else:
+            arch_candidate = os.path.join(project_root, "ARCHITECTURE_CONTEXT.md")
+            ctx_path = (
+                arch_candidate
+                if os.path.isfile(arch_candidate)
+                else os.path.join(project_root, "PROJECT_CONTEXT.md")
+            )
         if not self._is_within_root(ctx_path, project_root):
             return ""
         try:
@@ -395,6 +431,7 @@ class Pipe:
         stripped = user_text.strip()
         low = stripped.lower()
         for prefix, mode in (
+            ("/spec", "spec"),
             ("/learn", "learn"),
             ("/architect", "architect"),
             ("/code", "code"),
@@ -501,6 +538,26 @@ class Pipe:
                                     .get("message", {})
                                     .get("content", "")
                                 )
+                            syntax_err = _check_python_syntax(draft or "")
+                            if syntax_err:
+                                yield f"_AST syntax pre-check caught `{syntax_err}` — repairing before audit..._\n\n"
+                                syn_msgs = [
+                                    {
+                                        "role": "system",
+                                        "content": f"{COPILOT_STYLE_PROMPT}\n\n{CODER_SYSTEM_PROMPT}{live_suffix}",
+                                    },
+                                    {"role": "user", "content": clean_last},
+                                    {"role": "assistant", "content": draft or ""},
+                                    {
+                                        "role": "user",
+                                        "content": f"Fix this Python syntax error and return the complete file(s): {syntax_err}",
+                                    },
+                                ]
+                                async with session.post(
+                                    url, json=dict(p1, messages=syn_msgs), timeout=aiohttp.ClientTimeout(total=180)
+                                ) as r_syn:
+                                    if r_syn.status == 200:
+                                        draft = (await r_syn.json()).get("message", {}).get("content", "")
                             audit_msgs = [
                                 {
                                     "role": "system",
@@ -617,6 +674,7 @@ class Pipe:
 
                     else:
                         prompt_map = {
+                            "spec": SPEC_SYSTEM_PROMPT,
                             "learn": LEARNING_SYSTEM_PROMPT,
                             "docs": CODER_SYSTEM_PROMPT,
                             "test": CODER_SYSTEM_PROMPT,
@@ -663,7 +721,7 @@ class Pipe:
                                             break
                 if self.valves.debug_context:
                     proj_label = self.valves.active_project.strip() or "all"
-                    yield f"\n\n---\n_Pipe v3.9 ({proj_label} • {mode_tag}) | Arch {'✅' if proj_ctx else '➖'} | GitHub {'✅' if gh_ctx else '➖'} | Files {'✅' if file_ctx else '➖'}_"
+                    yield f"\n\n---\n_Pipe v4.0 ({proj_label} • {mode_tag}) | Arch {'✅' if proj_ctx else '➖'} | GitHub {'✅' if gh_ctx else '➖'} | Files {'✅' if file_ctx else '➖'}_"
             except Exception as exc:
                 yield f"⚠️ Pipe Error: {exc}"
 
