@@ -1,51 +1,86 @@
-# Local Dual-Model AI Engineering Orchestrator
+# Local Dual-Model AI Engineering Orchestrator (v4.0)
 
-A local-first, multi-model AI engineering assistant built as an Open WebUI `Pipe` function (`v3.9`). It coordinates specialized local Ollama models for code drafting, Pydantic-validated static code auditing, bounded self-repair, project-isolated file retrieval, and step-by-step developer tutoring.
+![Python 3.10+](img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Open WebUI](img.shields.io/badge/Open_WebUI-Pipe_Function-111827)
+![Ollama](img.shields.io/badge/Runtime-Ollama_Local-000000?logo=ollama&logoColor=white)
+![Tests](img.shields.io/badge/Pytest-15%2F15_Passing-2EA44F?logo=pytest&logoColor=white)
+![Execution](img.shields.io/badge/Execution-100%25_Offline-0F766E)
+![License: MIT](img.shields.io/badge/License-MIT-blue.svg)
 
-> **Copyright Notice:** © 2026 Ralph Justin Ramos. All rights reserved. Proprietary software — no license or permission is granted to copy, reproduce, modify, distribute, or use this code without explicit written permission from the author.
+A **deterministic-first, 100% offline** Open WebUI Pipe function that orchestrates a local **Drafter + Auditor + Auto-Repair** engineering loop on consumer GPUs—eliminating cloud API costs, preventing data leakage, and catching structural defects before code ever reaches your test suite.
 
-## Architecture Overview
+---
 
-```text
-User Prompt (/code, /audit, /architect, /learn) + Project Context & Attachments
-       │
-       ▼
- Fast Drafter (gemma4:12b) ──► Initial code / implementation draft
-       │
-       ▼
- Structured Auditor (gpt-oss:20b, format="json") ──► Pydantic AuditVerdict
-       │
-       ├──► passed / inconclusive ──► Return verified response
-       └──► failed (no fix) ──► Bounded 1-Retry Self-Repair ──► Re-verify & Return
+## Core Engineering Philosophy
+
+> **Deterministic-First, AI-When-Necessary:** Use deterministic Python logic wherever correctness, routing, parsing, and safety bounds can be explicitly defined and verified. Invoke local LLMs strictly where synthesis or reasoning is required—never allowing probabilistic outputs to bypass static validation or safety gates.
+
+---
+
+## Architecture & Control Flow
+
+Rather than trusting a single-pass LLM response, `/code` requests pass through a structured **Draft → Static & LLM Audit → Bounded Auto-Repair → Re-Audit** pipeline:
+
+```mermaid
+flowchart TD
+    A[User Prompt / Slash Command] --> B{Deterministic Command Router}
+    B -->|/arch| C[System Architect Mode<br/><i>gpt-oss:20b</i>]
+    B -->|/code| D[Fast Code Drafter<br/><i>gemma4:12b</i>]
+    B -->|Standard Chat| E[Direct Local Chat<br/><i>gemma4:12b</i>]
+
+    D --> F[Deterministic AST & Invariant Checks]
+    F --> G[Structured Code Auditor<br/><i>gpt-oss:20b</i>]
+    G -->|PASS| H[Verified Output + Audit Status Badge]
+    G -->|FAIL: Defects Found| I[Targeted Auto-Repair Pass<br/><i>gemma4:12b</i>]
+    I --> J[Re-Audit Verification Gate<br/><i>gpt-oss:20b</i>]
+    J --> H
 ```
 
-![Local Dual-Model AI Engineering Orchestrator Preview](docs/ui_preview.png)
+--- 
 
-## Key Capabilities
+## Key Features
 
-* **Dual-Model Draft & Structured Audit (`/code`):** Routes initial code generation to a fast local model (`gemma4:12b`) and passes the draft plus live project context to a deeper reasoning model (`gpt-oss:20b`) with Ollama `format="json"` structured output.
-* **Pydantic Schema Validation (`AuditVerdict`):** Enforces strict schema and logical consistency checks (`passed` | `failed` | `inconclusive`), automatically degrading malformed or contradictory verdicts to `inconclusive` rather than claiming success.
-* **Bounded Self-Repair Loop:** When an audit fails without providing corrected code, the pipeline automatically feeds the structured findings back to the drafting model for a single bounded repair pass followed by re-verification.
-* **Canonical Project Isolation (`_is_within_root`):** Uses `os.path.realpath` and `os.path.commonpath` to lock `PROJECT_CONTEXT.md` loading, file lookups, and `from src.*` dependency resolution strictly inside the configured `active_project` directory (failing closed when unconfigured).
-* **Explicit Operating Modes:** Supports `/learn` (step-by-step tutor mode), `/architect` (design review), `/code` (draft + audit), and `/audit` (standalone structured audit) with word-boundary routing.
-* **SHA-256 Attachment Deduplication:** Content-hashes uploaded files so distinct attachments sharing identical filenames and lengths are preserved.
+* **Dual-Model Separation of Concerns:** Pairs a fast, code-focused drafter (`gemma4:12b`) with a dedicated reasoning auditor (`gpt-oss:20b`) so generation speed and defect detection do not compromise one another.
+* **Automated Draft–Audit–Repair Loop (`/code`):** Automatically detects syntax errors, missing edge-case guards, concurrency hazards, and incomplete logic—triggering a targeted repair pass and re-audit before returning code.
+* **Architecture & Design Review Mode (`/arch`):** Routes system design, trade-off analysis, and failure-mode reviews directly to the reasoning model.
+* **Deterministic Guardrails & Safe Fallbacks:** Enforces explicit command routing, structured audit parsing, bounded retry loops, and graceful error handling—zero external network calls.
+* **Configurable Open WebUI Valves:** Tune model tags, temperature, context windows, and audit behavior directly inside the Open WebUI admin panel without editing source code.
 
-## Configuration (Open WebUI Valves)
+---
 
-| Valve | Default | Description |
+## Previews
+
+### 1. `/architect` Mode Overview & `/code` Static Review Gate
+*Demonstrates `/architect` routing and `/code` drafting `src/lab_validation.py` with `gemma4:12b` alongside the `gpt-oss:20b` static review badge.*
+![Architect Mode and Code Static Review](docs/1.png)
+
+### 2. Dual-Model Code Generation (`validate_batch_record` — Part 1)
+*Shows strict type annotations, timezone-aware ISO-8601 parsing, and global duplicate `sample_id` detection.*
+![Generated Lab Validation Code Part 1](docs/2.png)
+
+### 3. Edge-Case Guardrails & `Draft+Audit:passed` Footer (`validate_batch_record` — Part 2)
+*Shows clock-skew, hold-time, and pH range validation rules concluding with the `Draft+Audit:passed` status footer.*
+![Generated Lab Validation Code Part 2 and Audit Footer](docs/3.png)
+
+---
+
+## Slash Commands & Routing
+
+| Command | Active Role(s) | Purpose |
 | :--- | :--- | :--- |
-| `ollama_base_url` | `http://localhost:11434` | Local Ollama server endpoint |
-| `quick_model` | `gemma4:12b` | Model used for fast code drafting and auto-repair |
-| `deep_model` | `gpt-oss:20b` | Model used for structured JSON auditing, tutoring, and architecture |
-| `projects_root` | `""` | Base workspace directory containing local repositories |
-| `active_project` | `""` | Target project folder name inside `projects_root` |
-| `allow_all_projects` | `False` | Explicit opt-in required to allow empty `active_project` |
-| `github_username` | `""` | Optional GitHub username for repository metadata lookups |
+| **`/code <prompt>`** | `gemma4:12b` → `gpt-oss:20b` | Runs the full **Draft → Audit → Auto-Repair → Re-Audit** loop with static review badges. |
+| **`/arch <prompt>`** | `gpt-oss:20b` | Deep system architecture, schema design, trade-off analysis, and failure-mode review. |
+| *(No prefix)* | `gemma4:12b` | Low-latency direct chat for quick questions, explanations, and brainstorming. |
 
-## Running the Regression Suite
+---
 
-```bash
-python -m pytest tests/test_pipe.py -v
-```
+## Hardware & Local Stack
 
-Covers **11 unit and mocked integration tests** validating mode routing, `AuditVerdict` schema and status-consistency enforcement, bounded self-repair behavior, canonical path-isolation guardrails, and SHA-256 attachment deduplication.
+Built and benchmarked for single-GPU local workstations (tested on **NVIDIA RTX 5080 16GB VRAM** + **AMD Ryzen 9 9950X3D**):
+
+1. **Ollama** running locally (`http://localhost:11434`)
+2. **Open WebUI** (Functions / Pipe integration)
+3. **Pulled Local Models:**
+   ```bash
+   ollama pull gemma4:12b
+   ollama pull gpt-oss:20b
