@@ -1,11 +1,11 @@
 # Local Dual-Model AI Engineering Orchestrator (v4.0)
 
-![Python 3.10+](img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
-![Open WebUI](img.shields.io/badge/Open_WebUI-Pipe_Function-111827)
-![Ollama](img.shields.io/badge/Runtime-Ollama_Local-000000?logo=ollama&logoColor=white)
-![Tests](img.shields.io/badge/Pytest-15%2F15_Passing-2EA44F?logo=pytest&logoColor=white)
-![Execution](img.shields.io/badge/Execution-100%25_Offline-0F766E)
-![License: MIT](img.shields.io/badge/License-MIT-blue.svg)
+![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Open WebUI](https://img.shields.io/badge/Open_WebUI-Pipe_Function-111827)
+![Ollama](https://img.shields.io/badge/Runtime-Ollama_Local-000000?logo=ollama&logoColor=white)
+![Tests](https://img.shields.io/badge/Pytest-15%2F15_Passing-2EA44F?logo=pytest&logoColor=white)
+![Execution](https://img.shields.io/badge/Execution-100%25_Offline-0F766E)
+![License: MIT](https://mg.shields.io/badge/License-MIT-blue.svg)
 
 A **deterministic-first, 100% offline** Open WebUI Pipe function that orchestrates a local **Drafter + Auditor + Auto-Repair** engineering loop on consumer GPUs—eliminating cloud API costs, preventing data leakage, and catching structural defects before code ever reaches your test suite.
 
